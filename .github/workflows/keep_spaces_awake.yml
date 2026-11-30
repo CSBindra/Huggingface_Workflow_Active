@@ -33,12 +33,20 @@ jobs:
           pip install playwright
           playwright install --with-deps chromium
           python - <<'EOF'
-          from playwright.sync_api import sync_playwright
+          from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
           url = "${{ matrix.url }}"
           with sync_playwright() as p:
               b = p.chromium.launch()
               page = b.new_page()
-              page.goto(url, wait_until="networkidle", timeout=120000)
-              print("Loaded:", page.title())
-              b.close()
+              try:
+                  # Gradio keeps a live connection open, so never wait for "networkidle".
+                  page.goto(url, wait_until="domcontentloaded", timeout=90000)
+                  page.wait_for_timeout(10000)  # give a waking Space time to boot
+                  print("Loaded:", page.title())
+              except PWTimeout:
+                  # The request was still sent, which is what resets the sleep timer.
+                  # The curl step above is the one that decides pass or fail.
+                  print("Browser load was slow, continuing")
+              finally:
+                  b.close()
           EOF
