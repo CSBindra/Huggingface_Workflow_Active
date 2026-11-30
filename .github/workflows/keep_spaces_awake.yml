@@ -1,0 +1,44 @@
+name: Keep Hugging Face Spaces awake
+
+on:
+  schedule:
+    # Every 12 hours. Odd minute on purpose, top of the hour runs are often delayed.
+    - cron: "17 */12 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        url:
+          - https://csbindra-research-companion.hf.space
+          - https://csbindra-python-lib-docs-agent.hf.space
+    steps:
+      # Step 1: plain HTTP check. Fails the job (and GitHub emails you) if the Space is down.
+      - name: HTTP check
+        run: |
+          curl --fail --silent --show-error --location \
+            --retry 5 --retry-delay 20 --retry-all-errors \
+            --max-time 120 \
+            -A "Mozilla/5.0 (keepalive)" \
+            -o /dev/null -w "HTTP %{http_code} in %{time_total}s\n" \
+            "${{ matrix.url }}"
+
+      # Step 2: load the page in a real headless browser, so it counts as a normal visit.
+      - name: Headless browser visit
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+          python - <<'EOF'
+          from playwright.sync_api import sync_playwright
+          url = "${{ matrix.url }}"
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              page = b.new_page()
+              page.goto(url, wait_until="networkidle", timeout=120000)
+              print("Loaded:", page.title())
+              b.close()
+          EOF
